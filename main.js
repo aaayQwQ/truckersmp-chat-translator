@@ -831,14 +831,39 @@
             qjsBase64Utf8(text) + "'))";
     }
 
+    function qjsBase64DecodeUtf8(input) {
+        var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        var bytes = [], buffer = 0, bits = 0, i, ch, value, escaped = "";
+        input = String(input || "").replace(/\\s+/g, "");
+        for (i = 0; i < input.length; i++) {
+            ch = input.charAt(i);
+            if (ch === "=") break;
+            value = alphabet.indexOf(ch);
+            if (value < 0) throw new Error("Invalid Base64 character in HTTPS response.");
+            buffer = (buffer << 6) | value;
+            bits += 6;
+            if (bits >= 8) {
+                bits -= 8;
+                bytes.push((buffer >> bits) & 255);
+            }
+        }
+        for (i = 0; i < bytes.length; i++) {
+            escaped += "%" + (bytes[i] < 16 ? "0" : "") + bytes[i].toString(16);
+        }
+        try {
+            return decodeURIComponent(escaped);
+        } catch (e) {
+            throw new Error("HTTPS response is not valid UTF-8: " + e.message);
+        }
+    }
+
     function httpPostQuickJS(c, body) {
         var endpoint = apiEndpoint(c.api_base_url);
-        var ps, encoded, command, pipe, output, response, result;
+        var ps, encoded, command, pipe, output, jsonText, response, result;
         if (typeof QJS_STD.popen !== "function") {
             throw new Error("This QuickJS build does not expose QJS_STD.popen; HTTPS adapter unavailable.");
         }
         ps = "$ErrorActionPreference='Stop';" +
-            "[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false);" +
             "$u=" + qjsPowerShellQuoteBase64(endpoint) + ";" +
             "$b=" + qjsPowerShellQuoteBase64(body) + ";" +
             "$k=" + qjsPowerShellQuoteBase64(c.api_key) + ";" +
@@ -847,17 +872,23 @@
             "$params=@{Uri=$u;Method='Post';Headers=$h;ContentType='application/json; charset=utf-8';Body=$b;TimeoutSec=" +
             Math.max(2, Math.floor(c.request_timeout_ms / 1000)) + ";UseBasicParsing=$true};" +
             "if($p){$params.Proxy=$p};$r=Invoke-RestMethod @params;" +
-            "[Console]::Write((ConvertTo-Json -InputObject $r -Depth 32 -Compress));";
+            "$j=ConvertTo-Json -InputObject $r -Depth 32 -Compress;" +
+            "$bytes=[Text.Encoding]::UTF8.GetBytes($j);" +
+            "[Console]::Write([Convert]::ToBase64String($bytes));";
         encoded = qjsBase64Utf16LE(ps);
         command = "powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand " + encoded;
         pipe = QJS_STD.popen(command, "r");
         if (!pipe) throw new Error("Could not start PowerShell HTTPS adapter.");
-        output = pipe.readAsString(4 * 1024 * 1024);
-        pipe.close();
+        try {
+            output = pipe.readAsString(6 * 1024 * 1024);
+        } finally {
+            pipe.close();
+        }
         output = trim(output);
         if (!output) throw new Error("PowerShell HTTPS request failed or returned no data.");
-        try { response = JSON.parse(output); } catch (e) {
-            throw new Error("Could not parse HTTPS response: " + output.substring(0, 300));
+        jsonText = qjsBase64DecodeUtf8(output);
+        try { response = JSON.parse(jsonText); } catch (e) {
+            throw new Error("Could not parse HTTPS response: " + jsonText.substring(0, 300));
         }
         result = extractTranslation(response);
         return result;
@@ -921,6 +952,7 @@
     function startQuickJS() {
         var configText, config, state, logsDir, regex, current = null, position = 0;
         var pendingText = "", firstFile = true, lastCleanup = Date.now();
+        var stopRequested = false, signalInstalled = false;
         if (typeof QJS_STD.open !== "function" || typeof QJS_OS.readdir !== "function" ||
             typeof QJS_OS.sleep !== "function") {
             errorLine("QuickJS requires quickjs-libc QJS_STD.open, QJS_OS.readdir and QJS_OS.sleep.");
@@ -942,8 +974,20 @@
         writeLine("TruckersMP Chat Translator — QuickJS console mode");
         writeLine("Logs: " + logsDir);
         status(state, "QuickJS mode started. No browser overlay is available in stock QuickJS.");
+        if (typeof QJS_OS.signal === "function") {
+            try {
+                QJS_OS.signal(2, function () { stopRequested = true; });
+                signalInstalled = true;
+                status(state, "Press Ctrl+C to stop safely.");
+            } catch (signalError) {
+                errorLine("[QuickJS] Could not install Ctrl+C handler: " + signalError.message);
+            }
+        }
+        if (!signalInstalled) {
+            status(state, "Ctrl+C uses the default console interrupt because signal handling is unavailable.");
+        }
 
-        while (true) {
+        while (!stopRequested) {
             try {
                 var latest = qjsNewestFile(logsDir, config.log_file_pattern);
                 if (latest && latest !== current) {
@@ -999,8 +1043,14 @@
             } catch (e) {
                 errorLine("[QuickJS] " + e.message);
             }
-            QJS_OS.sleep(config.poll_interval_ms);
+            if (!stopRequested) QJS_OS.sleep(config.poll_interval_ms);
         }
+        state.active = false;
+        state.queue.length = 0;
+        state.pending = Object.create(null);
+        writeLine("");
+        writeLine("Shutdown requested. QuickJS translator stopped safely.");
+        writeLine("Translation cache and runtime state were memory-only and have been released.");
     }
 
     if (IS_NODE) {
