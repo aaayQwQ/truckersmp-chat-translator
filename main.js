@@ -501,7 +501,8 @@
         var http = require("http");
         var https = require("https");
         var url = require("url");
-        var endpoint, parsed, transport, headers, request, responseBody = "", completed = false;\n        function finish(err, data) { if (completed) return; completed = true; finish(err, data); }
+        var endpoint, parsed, transport, headers, request, responseBody = "", completed = false;
+        function finish(err, data) { if (completed) return; completed = true; callback(err, data); }
         try {
             endpoint = apiEndpoint(c.api_base_url);
             parsed = url.parse(endpoint);
