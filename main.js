@@ -17,6 +17,7 @@
         logs_dir: "",
         api_base_url: "https://api.openai.com/v1",
         api_key: "",
+        api_proxy_url: "",
         model: "gpt-4o-mini",
         target_language: "简体中文",
         system_prompt: "Translate the TruckersMP chat message into the target language. Preserve player names, numbers, game terms and tone. Return only the translation.",
@@ -497,12 +498,68 @@
         };
     }
 
+    function createHttpsProxyAgent(http, https, tls, proxyText) {
+        var url = require("url");
+        var proxy = url.parse(proxyText);
+        if (proxy.protocol !== "http:" || !proxy.hostname) {
+            throw new Error("api_proxy_url must be an http:// proxy, for example http://127.0.0.1:10809");
+        }
+        var proxyHeaders = {};
+        if (proxy.auth) {
+            proxyHeaders["Proxy-Authorization"] =
+                "Basic " + Buffer.from(decodeURIComponent(proxy.auth), "utf8").toString("base64");
+        }
+        var agent = new https.Agent({ keepAlive: false });
+        agent.createConnection = function (options, callback) {
+            var connectRequest, completed = false;
+            function finish(err, socket) {
+                if (completed) return;
+                completed = true;
+                callback(err, socket);
+            }
+            connectRequest = http.request({
+                hostname: proxy.hostname,
+                port: proxy.port || 8080,
+                method: "CONNECT",
+                path: options.hostname + ":" + (options.port || 443),
+                headers: proxyHeaders
+            });
+            connectRequest.on("connect", function (res, socket, head) {
+                var secureSocket;
+                if (res.statusCode !== 200) {
+                    socket.destroy();
+                    finish(new Error("HTTPS proxy CONNECT returned HTTP " + res.statusCode));
+                    return;
+                }
+                if (head && head.length) socket.unshift(head);
+                secureSocket = tls.connect({
+                    socket: socket,
+                    servername: options.servername || options.hostname,
+                    rejectUnauthorized: true
+                });
+                secureSocket.once("secureConnect", function () { finish(null, secureSocket); });
+                secureSocket.once("error", function (e) { finish(e); });
+            });
+            connectRequest.on("error", function (e) { finish(e); });
+            connectRequest.end();
+            return undefined;
+        };
+        return agent;
+    }
+
     function httpPostNode(c, body, callback) {
         var http = require("http");
         var https = require("https");
+        var tls = require("tls");
         var url = require("url");
         var endpoint, parsed, transport, headers, request, responseBody = "", completed = false;
-        function finish(err, data) { if (completed) return; completed = true; callback(err, data); }
+        var proxyText = c.api_proxy_url || process.env.HTTPS_PROXY || process.env.https_proxy || "";
+        var proxy = null, requestOptions, agent = null;
+        function finish(err, data) {
+            if (completed) return;
+            completed = true;
+            callback(err, data);
+        }
         try {
             endpoint = apiEndpoint(c.api_base_url);
             parsed = url.parse(endpoint);
@@ -516,14 +573,37 @@
                 "Content-Length": Buffer.byteLength(body, "utf8")
             };
             if (c.api_key) headers.Authorization = "Bearer " + c.api_key;
-            request = transport.request({
+
+            requestOptions = {
                 protocol: parsed.protocol,
                 hostname: parsed.hostname,
                 port: parsed.port || (parsed.protocol === "https:" ? 443 : 80),
-                path: (parsed.path || "/") + (parsed.path && parsed.path.indexOf("?") >= 0 ? "" : ""),
+                path: parsed.path || "/",
                 method: "POST",
                 headers: headers
-            }, function (res) {
+            };
+
+            if (proxyText) {
+                proxy = url.parse(proxyText);
+                if (proxy.protocol !== "http:" || !proxy.hostname) {
+                    throw new Error("api_proxy_url must be an http:// proxy.");
+                }
+                if (parsed.protocol === "https:") {
+                    agent = createHttpsProxyAgent(http, https, tls, proxyText);
+                    requestOptions.agent = agent;
+                } else {
+                    requestOptions.hostname = proxy.hostname;
+                    requestOptions.port = proxy.port || 8080;
+                    requestOptions.path = endpoint;
+                    headers.Host = parsed.host;
+                    if (proxy.auth) {
+                        headers["Proxy-Authorization"] =
+                            "Basic " + Buffer.from(decodeURIComponent(proxy.auth), "utf8").toString("base64");
+                    }
+                }
+            }
+
+            request = transport.request(requestOptions, function (res) {
                 res.setEncoding("utf8");
                 res.on("data", function (chunk) {
                     responseBody += chunk;
@@ -760,10 +840,11 @@
             "$u=" + qjsPowerShellQuoteBase64(endpoint) + ";" +
             "$b=" + qjsPowerShellQuoteBase64(body) + ";" +
             "$k=" + qjsPowerShellQuoteBase64(c.api_key) + ";" +
+            "$p=" + qjsPowerShellQuoteBase64(c.api_proxy_url || "") + ";" +
             "$h=@{};if($k){$h['Authorization']='Bearer '+$k};" +
-            "$r=Invoke-RestMethod -Uri $u -Method Post -Headers $h " +
-            "-ContentType 'application/json; charset=utf-8' -Body $b -TimeoutSec " +
-            Math.max(2, Math.floor(c.request_timeout_ms / 1000)) + " -UseBasicParsing;" +
+            "$params=@{Uri=$u;Method='Post';Headers=$h;ContentType='application/json; charset=utf-8';Body=$b;TimeoutSec=" +
+            Math.max(2, Math.floor(c.request_timeout_ms / 1000)) + ";UseBasicParsing=$true};" +
+            "if($p){$params.Proxy=$p};$r=Invoke-RestMethod @params;" +
             "[Console]::Write((ConvertTo-Json -InputObject $r -Depth 32 -Compress));";
         encoded = qjsBase64Utf16LE(ps);
         command = "powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand " + encoded;
