@@ -9,7 +9,7 @@ A single-file JavaScript translator for the local TruckersMP chat log.
 
 No C++, CMake, compiler, npm package, external JavaScript library, cache file or transcript file is required.
 
-## Recommended runtime: Node.js 12+
+## Recommended runtime: Node.js 12.17+
 
 Node.js mode uses only built-in modules:
 
@@ -43,7 +43,7 @@ If a log already exists when the program starts, it begins at the end of that fi
 
 ## QuickJS 0.17.x
 
-The JavaScript source avoids modern syntax and third-party modules. QuickJS can run the console-mode adapter when the build exposes the quickjs-libc `std` and `os` objects, including `std.open`, `std.popen`, `os.readdir` and `os.sleep`.
+The translation, parsing and cache logic avoids modern JavaScript syntax and third-party modules. Node.js 12.17+ is required because the single file uses dynamic import syntax only for the QuickJS module loader. Run `qjs main.js` from the project directory. The script dynamically imports QuickJS's built-in `std` and `os` modules. The QuickJS build must include quickjs-libc facilities `std.open`, `std.popen`, `os.readdir` and `os.sleep`.
 
 Stock QuickJS does not provide Node's HTTP server, desktop window, or HTTPS client APIs. The QuickJS adapter therefore uses Windows PowerShell for HTTPS and prints translations to the terminal; the local browser panel is available in Node.js mode. Some bundled/minimal QuickJS builds omit `std.popen` or other quickjs-libc facilities; those builds cannot use the QuickJS network adapter without a host-provided API.
 
@@ -59,7 +59,7 @@ Stock QuickJS does not provide Node's HTTP server, desktop window, or HTTPS clie
 
 ## Compatibility notes
 
-Node.js 12+ is the recommended supported runtime. The core parsing and message rules use ES5-era syntax, but host APIs are necessarily runtime-specific. There is no practical way for one JavaScript file to create HTTPS connections, read files and create a desktop/browser UI identically in every JavaScript engine without host adapters.
+Node.js 12.17+ is the recommended supported runtime. The core parsing and message rules use ES5-era syntax, but host APIs are necessarily runtime-specific. There is no practical way for one JavaScript file to create HTTPS connections, read files and create a desktop/browser UI identically in every JavaScript engine without host adapters.
 
 This project does not claim compatibility with Pentium 1 hardware. TruckersMP itself requires a supported modern Windows/game environment; the script avoids SIMD/GPU requirements and keeps its processing lightweight.
 
