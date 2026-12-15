@@ -886,7 +886,7 @@
             "$req.Timeout=" + c.request_timeout_ms + ";" +
             "$req.ReadWriteTimeout=" + c.request_timeout_ms + ";" +
             "if($k){$req.Headers.Add('Authorization','Bearer '+$k)};" +
-            "if($p){$req.Proxy=New-Object Net.WebProxy($p)};" +
+            "if($p){$req.Proxy=New-Object Net.WebProxy -ArgumentList $p};" +
             "$outBytes=[Text.Encoding]::UTF8.GetBytes($b);" +
             "$req.ContentLength=$outBytes.Length;" +
             "$requestStream=$req.GetRequestStream();" +
