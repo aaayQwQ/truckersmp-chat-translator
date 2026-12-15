@@ -868,10 +868,10 @@
         }
 
         /*
-         * Do not use Invoke-RestMethod here: Windows PowerShell 5.1 can
-         * mis-detect the character encoding of JSON HTTP responses. Read the
-         * raw response stream as UTF-8 bytes with .NET, then Base64-transport
-         * the UTF-8 JSON back to QuickJS using an ASCII-only pipe.
+         * Keep the HTTP response as raw bytes all the way back to QuickJS.
+         * Do not decode/re-encode JSON in PowerShell: that creates an extra
+         * Windows PowerShell 5.1 charset-conversion point. The pipe carries
+         * Base64 ASCII only; QuickJS performs the sole UTF-8 decode.
          */
         ps = "$ErrorActionPreference='Stop';" +
             "$u=" + qjsPowerShellQuoteBase64(endpoint) + ";" +
@@ -892,15 +892,14 @@
             "$requestStream=$req.GetRequestStream();" +
             "$requestStream.Write($outBytes,0,$outBytes.Length);" +
             "$requestStream.Close();" +
-            "$resp=$req.GetResponse();" +
+            "$resp=$null;" +
+            "try{$resp=$req.GetResponse()}catch [Net.WebException]{if($_.Exception.Response){$resp=$_.Exception.Response}else{throw}};" +
             "$responseStream=$resp.GetResponseStream();" +
-            "$reader=New-Object IO.StreamReader($responseStream,[Text.Encoding]::UTF8,$true);" +
-            "$raw=$reader.ReadToEnd();" +
-            "$reader.Close();$resp.Close();" +
-            "$obj=ConvertFrom-Json -InputObject $raw;" +
-            "$j=ConvertTo-Json -InputObject $obj -Depth 32 -Compress;" +
-            "$resultBytes=[Text.Encoding]::UTF8.GetBytes($j);" +
-            "[Console]::Write([Convert]::ToBase64String($resultBytes));";
+            "$memoryStream=New-Object IO.MemoryStream;" +
+            "$responseStream.CopyTo($memoryStream);" +
+            "$responseBytes=$memoryStream.ToArray();" +
+            "[Console]::Write([Convert]::ToBase64String($responseBytes));" +
+            "$responseStream.Close();$memoryStream.Close();$resp.Close();";
         encoded = qjsBase64Utf16LE(ps);
         command = "powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand " + encoded;
         pipe = QJS_STD.popen(command, "r");
