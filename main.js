@@ -11,7 +11,9 @@
 
     var IS_NODE = typeof process !== "undefined" &&
         process.versions && process.versions.node && typeof require === "function";
-    var IS_QJS = typeof std !== "undefined" && typeof os !== "undefined";
+    var QJS_STD = typeof std !== "undefined" ? std : null;
+    var QJS_OS = typeof os !== "undefined" ? os : null;
+    var IS_QJS = !!(QJS_STD && QJS_OS);
 
     var DEFAULTS = {
         logs_dir: "",
@@ -181,12 +183,12 @@
 
     function writeLine(text) {
         if (typeof console !== "undefined" && console.log) console.log(text);
-        else if (IS_QJS && std.out && std.out.puts) std.out.puts(String(text) + "\n");
+        else if (IS_QJS && QJS_STD.out && QJS_STD.out.puts) QJS_STD.out.puts(String(text) + "\n");
     }
 
     function errorLine(text) {
         if (typeof console !== "undefined" && console.error) console.error(text);
-        else if (IS_QJS && std.err && std.err.puts) std.err.puts(String(text) + "\n");
+        else if (IS_QJS && QJS_STD.err && QJS_STD.err.puts) QJS_STD.err.puts(String(text) + "\n");
     }
 
     function cacheKey(item, language) {
@@ -358,7 +360,7 @@
 
     function setTimeoutCompat(fn, ms) {
         if (IS_NODE) return require("timers").setTimeout(fn, ms);
-        if (IS_QJS && typeof os.setTimeout === "function") return os.setTimeout(fn, ms);
+        if (IS_QJS && typeof QJS_OS.setTimeout === "function") return QJS_OS.setTimeout(fn, ms);
         throw new Error("This runtime does not provide a timer API.");
     }
 
@@ -832,8 +834,8 @@
     function httpPostQuickJS(c, body) {
         var endpoint = apiEndpoint(c.api_base_url);
         var ps, encoded, command, pipe, output, response, result;
-        if (typeof std.popen !== "function") {
-            throw new Error("This QuickJS build does not expose std.popen; HTTPS adapter unavailable.");
+        if (typeof QJS_STD.popen !== "function") {
+            throw new Error("This QuickJS build does not expose QJS_STD.popen; HTTPS adapter unavailable.");
         }
         ps = "$ErrorActionPreference='Stop';" +
             "[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false);" +
@@ -848,7 +850,7 @@
             "[Console]::Write((ConvertTo-Json -InputObject $r -Depth 32 -Compress));";
         encoded = qjsBase64Utf16LE(ps);
         command = "powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand " + encoded;
-        pipe = std.popen(command, "r");
+        pipe = QJS_STD.popen(command, "r");
         if (!pipe) throw new Error("Could not start PowerShell HTTPS adapter.");
         output = pipe.readAsString(4 * 1024 * 1024);
         pipe.close();
@@ -862,11 +864,21 @@
     }
 
     function getQjsEnvironment(name) {
-        try { return std.getenv(name) || ""; } catch (ignore) { return ""; }
+        try { return QJS_STD.getenv(name) || ""; } catch (ignore) { return ""; }
     }
 
     function joinQjsPath(a, b) {
         return String(a).replace(/[\\\/]+$/, "") + "\\" + String(b).replace(/^[\\\/]+/, "");
+    }
+
+    function qjsListDirectory(dir) {
+        var result;
+        try { result = QJS_OS.readdir(dir); } catch (e) { return null; }
+        if (result && Object.prototype.toString.call(result) === "[object Array]" &&
+            result.length >= 2 && typeof result[1] === "number") {
+            return result[1] === 0 ? result[0] : null;
+        }
+        return result;
     }
 
     function qjsFindLogsDirectory(c) {
@@ -877,12 +889,12 @@
         docs = joinQjsPath(home, "Documents");
         var ets = joinQjsPath(joinQjsPath(docs, "ETS2MP"), "logs");
         var ats = joinQjsPath(joinQjsPath(docs, "ATSMP"), "logs");
-        try { if (os.readdir(ets)) return ets; } catch (ignore1) {}
+        if (qjsListDirectory(ets) !== null) return ets;
         return ats;
     }
 
     function qjsNewestFile(dir, pattern) {
-        var names = os.readdir(dir), re = new RegExp(pattern), matches = [], i;
+        var names = qjsListDirectory(dir), re = new RegExp(pattern), matches = [], i;
         if (!names) return null;
         for (i = 0; i < names.length; i++) {
             if (re.test(names[i])) matches.push(String(names[i]));
@@ -892,7 +904,7 @@
     }
 
     function qjsReadFromFile(fileName, offset, maxBytes) {
-        var file = std.open(fileName, "rb"), size, data;
+        var file = QJS_STD.open(fileName, "rb"), size, data;
         if (!file) return null;
         try {
             file.seek(0, 2);
@@ -909,14 +921,14 @@
     function startQuickJS() {
         var configText, config, state, logsDir, regex, current = null, position = 0;
         var pendingText = "", firstFile = true, lastCleanup = Date.now();
-        if (typeof std.open !== "function" || typeof os.readdir !== "function" ||
-            typeof os.sleep !== "function") {
-            errorLine("QuickJS requires quickjs-libc std.open, os.readdir and os.sleep.");
+        if (typeof QJS_STD.open !== "function" || typeof QJS_OS.readdir !== "function" ||
+            typeof QJS_OS.sleep !== "function") {
+            errorLine("QuickJS requires quickjs-libc QJS_STD.open, QJS_OS.readdir and QJS_OS.sleep.");
             errorLine("For the full browser translation window, run this same main.js with Node.js 12+.");
             return;
         }
         try {
-            configText = std.loadFile("config.ini");
+            configText = QJS_STD.loadFile("config.ini");
             if (configText === null) throw new Error("config.ini was not found in the current directory.");
             config = normalizeConfig(mergeConfig(parseIni(configText)));
             state = createState(config);
@@ -987,7 +999,7 @@
             } catch (e) {
                 errorLine("[QuickJS] " + e.message);
             }
-            os.sleep(config.poll_interval_ms);
+            QJS_OS.sleep(config.poll_interval_ms);
         }
     }
 
@@ -1001,6 +1013,17 @@
     } else if (IS_QJS) {
         startQuickJS();
     } else {
-        errorLine("Unsupported JavaScript host. Use Node.js 12+ or QuickJS with std/os host modules.");
+        import("std").then(function (stdModule) {
+            import("os").then(function (osModule) {
+                QJS_STD = stdModule;
+                QJS_OS = osModule;
+                IS_QJS = true;
+                startQuickJS();
+            }, function (e) {
+                errorLine("QuickJS os module could not be loaded: " + e.message);
+            });
+        }, function (e) {
+            errorLine("This host is not Node.js and does not provide the QuickJS std/os modules: " + e.message);
+        });
     }
 }());
