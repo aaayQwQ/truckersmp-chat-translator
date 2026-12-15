@@ -300,8 +300,11 @@
         }
 
         if (state.queue.length >= state.config.max_queue_items) {
-            state.queue.shift();
-            status(state, "Translation queue is full; oldest queued message was dropped.");
+            var dropped = state.queue.shift();
+            if (dropped && dropped.key) {
+                delete state.pending["$" + dropped.key];
+            }
+            status(state, "Translation queue is full; oldest queued message and its pending state were dropped.");
         }
         state.pending["$" + key] = [item];
         state.queue.push({ key: key, item: item });
@@ -943,7 +946,13 @@
             if (size < offset) offset = 0;
             file.seek(offset, 0);
             data = file.readAsString(Math.min(maxBytes, Math.max(0, size - offset)));
-            return { data: data || "", position: offset + (data ? data.length : 0), size: size };
+            /*
+             * file offsets and read lengths are byte-based, while String.length
+             * counts UTF-16 code units. Use the file's actual post-read cursor
+             * so UTF-8 text (including CJK characters and surrogate pairs)
+             * cannot desynchronize the next read position.
+             */
+            return { data: data || "", position: file.tell(), size: size };
         } finally {
             file.close();
         }
