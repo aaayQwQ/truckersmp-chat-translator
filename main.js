@@ -409,7 +409,8 @@
     function createNodeLogReader(fs, path, state, onChat) {
         var dir = resolveLogsDirectoryNode(fs, path, require("os"), state.config);
         var currentPath = null, fd = null, position = 0, pending = Buffer.alloc(0);
-        var firstOpen = newestChatFileNode(fs, path, dir, state.config.log_file_pattern) !== null;\n        var regex = makeChatRegex(state.config);
+        var firstOpen = newestChatFileNode(fs, path, dir, state.config.log_file_pattern) !== null;
+        var regex = makeChatRegex(state.config);
 
         function switchFile(nextPath) {
             var stat;
@@ -838,6 +839,7 @@
             config = normalizeConfig(mergeConfig(parseIni(configText)));
             state = createState(config);
             logsDir = qjsFindLogsDirectory(config);
+            firstFile = !!qjsNewestFile(logsDir, config.log_file_pattern);
             regex = makeChatRegex(config);
         } catch (e) {
             errorLine("[QuickJS] " + e.message);
