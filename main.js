@@ -838,11 +838,16 @@
         var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         var bytes = [], buffer = 0, bits = 0, i, ch, value, escaped = "";
         input = String(input || "").replace(/\\s+/g, "");
+        if (!input || input.length % 4 !== 0 ||
+            !/^[A-Za-z0-9+/]*={0,2}$/.test(input) ||
+            /=/.test(input.substring(0, input.length - 2))) {
+            throw new Error("HTTPS response contains malformed Base64 data.");
+        }
         for (i = 0; i < input.length; i++) {
             ch = input.charAt(i);
             if (ch === "=") break;
             value = alphabet.indexOf(ch);
-            if (value < 0) throw new Error("Invalid Base64 character in HTTPS response.");
+            if (value < 0) throw new Error("HTTPS response contains malformed Base64 data.");
             buffer = (buffer << 6) | value;
             bits += 6;
             if (bits >= 8) {
@@ -898,7 +903,9 @@
             "$memoryStream=New-Object IO.MemoryStream;" +
             "$responseStream.CopyTo($memoryStream);" +
             "$responseBytes=$memoryStream.ToArray();" +
+            "[Console]::Write('__QJS_HTTP_RESPONSE_BEGIN__');" +
             "[Console]::Write([Convert]::ToBase64String($responseBytes));" +
+            "[Console]::Write('__QJS_HTTP_RESPONSE_END__');" +
             "$responseStream.Close();$memoryStream.Close();$resp.Close();";
         encoded = qjsBase64Utf16LE(ps);
         command = "powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand " + encoded;
@@ -909,9 +916,24 @@
         } finally {
             pipe.close();
         }
-        output = trim(output);
         if (!output) throw new Error("PowerShell HTTPS request failed or returned no data. Check API URL, key, proxy and TLS connectivity.");
-        jsonText = qjsBase64DecodeUtf8(output);
+
+        /*
+         * PowerShell may write host diagnostics or native-command noise to
+         * stdout on some Windows configurations. Extract only the explicitly
+         * framed Base64 payload instead of treating the entire pipe as Base64.
+         */
+        var beginMarker = "__QJS_HTTP_RESPONSE_BEGIN__";
+        var endMarker = "__QJS_HTTP_RESPONSE_END__";
+        var beginAt = output.indexOf(beginMarker);
+        var endAt = beginAt < 0 ? -1 : output.indexOf(endMarker, beginAt + beginMarker.length);
+        if (beginAt < 0 || endAt < 0) {
+            throw new Error("HTTPS adapter did not return a complete response frame. Output: " +
+                String(output).replace(/[\\r\\n\\t]+/g, " ").substring(0, 240));
+        }
+        encoded = trim(output.substring(beginAt + beginMarker.length, endAt));
+        if (!encoded) throw new Error("HTTPS response body was empty.");
+        jsonText = qjsBase64DecodeUtf8(encoded);
         try { response = JSON.parse(jsonText); } catch (e) {
             throw new Error("Could not parse UTF-8 HTTPS response: " + jsonText.substring(0, 300));
         }
