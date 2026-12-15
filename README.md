@@ -45,7 +45,7 @@ If a log already exists when the program starts, it begins at the end of that fi
 
 The translation, parsing and cache logic avoids modern JavaScript syntax and third-party modules. Node.js 12.17+ is required because the single file uses dynamic import syntax only for the QuickJS module loader. Run `qjs main.js` from the project directory. The script dynamically imports QuickJS's built-in `std` and `os` modules. The QuickJS build must include quickjs-libc facilities `std.open`, `std.popen`, `os.readdir` and `os.sleep`.
 
-Stock QuickJS does not provide Node's HTTP server, desktop window, or HTTPS client APIs. The QuickJS adapter therefore uses Windows PowerShell for HTTPS and prints translations to the terminal; the local browser panel is available in Node.js mode. Some bundled/minimal QuickJS builds omit `std.popen` or other quickjs-libc facilities; those builds cannot use the QuickJS network adapter without a host-provided API.
+Stock QuickJS does not provide Node's HTTP server, desktop window, or HTTPS client APIs. The QuickJS adapter therefore uses Windows PowerShell for HTTPS and prints translations to the terminal; the local browser panel is available in Node.js mode. The PowerShell adapter passes its encoded request command-line argument to the child process, so the API key is not plaintext but could still be recovered by a process-inspection tool. Prefer Node.js mode on shared or security-sensitive Windows accounts. Some bundled/minimal QuickJS builds omit `std.popen` or other quickjs-libc facilities; those builds cannot use the QuickJS network adapter without a host-provided API.
 
 ## Runtime behavior and resource limits
 
