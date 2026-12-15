@@ -1,6 +1,6 @@
 /*
  * TruckersMP Chat Translator
- * Single-file runtime: Node.js 12+ (full local web overlay) or QuickJS 0.17.x
+ * Single-file runtime: Node.js 12.17+ (full local web overlay) or QuickJS 0.17.x
  * (console mode when std/os and the Windows PowerShell adapter are available).
  *
  * No npm packages. No runtime files are created. Cache, queue and UI messages
