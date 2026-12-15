@@ -866,18 +866,41 @@
         if (typeof QJS_STD.popen !== "function") {
             throw new Error("This QuickJS build does not expose QJS_STD.popen; HTTPS adapter unavailable.");
         }
+
+        /*
+         * Do not use Invoke-RestMethod here: Windows PowerShell 5.1 can
+         * mis-detect the character encoding of JSON HTTP responses. Read the
+         * raw response stream as UTF-8 bytes with .NET, then Base64-transport
+         * the UTF-8 JSON back to QuickJS using an ASCII-only pipe.
+         */
         ps = "$ErrorActionPreference='Stop';" +
             "$u=" + qjsPowerShellQuoteBase64(endpoint) + ";" +
             "$b=" + qjsPowerShellQuoteBase64(body) + ";" +
             "$k=" + qjsPowerShellQuoteBase64(c.api_key) + ";" +
             "$p=" + qjsPowerShellQuoteBase64(c.api_proxy_url || "") + ";" +
-            "$h=@{};if($k){$h['Authorization']='Bearer '+$k};" +
-            "$params=@{Uri=$u;Method='Post';Headers=$h;ContentType='application/json; charset=utf-8';Body=$b;TimeoutSec=" +
-            Math.max(2, Math.floor(c.request_timeout_ms / 1000)) + ";UseBasicParsing=$true};" +
-            "if($p){$params.Proxy=$p};$r=Invoke-RestMethod @params;" +
-            "$j=ConvertTo-Json -InputObject $r -Depth 32 -Compress;" +
-            "$bytes=[Text.Encoding]::UTF8.GetBytes($j);" +
-            "[Console]::Write([Convert]::ToBase64String($bytes));";
+            "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12;" +
+            "$req=[Net.HttpWebRequest]::Create($u);" +
+            "$req.Method='POST';" +
+            "$req.ContentType='application/json; charset=utf-8';" +
+            "$req.Accept='application/json';" +
+            "$req.Timeout=" + c.request_timeout_ms + ";" +
+            "$req.ReadWriteTimeout=" + c.request_timeout_ms + ";" +
+            "if($k){$req.Headers.Add('Authorization','Bearer '+$k)};" +
+            "if($p){$req.Proxy=New-Object Net.WebProxy($p)};" +
+            "$outBytes=[Text.Encoding]::UTF8.GetBytes($b);" +
+            "$req.ContentLength=$outBytes.Length;" +
+            "$requestStream=$req.GetRequestStream();" +
+            "$requestStream.Write($outBytes,0,$outBytes.Length);" +
+            "$requestStream.Close();" +
+            "$resp=$req.GetResponse();" +
+            "$responseStream=$resp.GetResponseStream();" +
+            "$reader=New-Object IO.StreamReader($responseStream,[Text.Encoding]::UTF8,$true);" +
+            "$raw=$reader.ReadToEnd();" +
+            "$reader.Close();$resp.Close();" +
+            "$obj=ConvertFrom-Json -InputObject $raw;" +
+            "$j=ConvertTo-Json -InputObject $obj -Depth 32 -Compress;" +
+            "$resultBytes=[Text.Encoding]::UTF8.GetBytes($j);" +
+            "[Console]::Write([Convert]::ToBase64String($resultBytes));";
         encoded = qjsBase64Utf16LE(ps);
         command = "powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand " + encoded;
         pipe = QJS_STD.popen(command, "r");
@@ -888,10 +911,10 @@
             pipe.close();
         }
         output = trim(output);
-        if (!output) throw new Error("PowerShell HTTPS request failed or returned no data.");
+        if (!output) throw new Error("PowerShell HTTPS request failed or returned no data. Check API URL, key, proxy and TLS connectivity.");
         jsonText = qjsBase64DecodeUtf8(output);
         try { response = JSON.parse(jsonText); } catch (e) {
-            throw new Error("Could not parse HTTPS response: " + jsonText.substring(0, 300));
+            throw new Error("Could not parse UTF-8 HTTPS response: " + jsonText.substring(0, 300));
         }
         result = extractTranslation(response);
         return result;
