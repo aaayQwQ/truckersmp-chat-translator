@@ -501,7 +501,7 @@
         var http = require("http");
         var https = require("https");
         var url = require("url");
-        var endpoint, parsed, transport, headers, request, responseBody = "";
+        var endpoint, parsed, transport, headers, request, responseBody = "", completed = false;\n        function finish(err, data) { if (completed) return; completed = true; finish(err, data); }
         try {
             endpoint = apiEndpoint(c.api_base_url);
             parsed = url.parse(endpoint);
@@ -533,24 +533,24 @@
                 res.on("end", function () {
                     var data;
                     try { data = JSON.parse(responseBody); } catch (e) {
-                        callback(new Error("Invalid JSON response (HTTP " + res.statusCode + ")."));
+                        finish(new Error("Invalid JSON response (HTTP " + res.statusCode + ")."));
                         return;
                     }
                     if (res.statusCode < 200 || res.statusCode >= 300) {
-                        callback(new Error(data && data.error && data.error.message ?
+                        finish(new Error(data && data.error && data.error.message ?
                             data.error.message : "API returned HTTP " + res.statusCode));
                         return;
                     }
-                    callback(null, data);
+                    finish(null, data);
                 });
             });
             request.setTimeout(c.request_timeout_ms, function () {
                 request.destroy(new Error("API request timed out."));
             });
-            request.on("error", function (e) { callback(e); });
+            request.on("error", function (e) { finish(e); });
             request.end(body, "utf8");
         } catch (e) {
-            callback(e);
+            finish(e);
         }
     }
 
