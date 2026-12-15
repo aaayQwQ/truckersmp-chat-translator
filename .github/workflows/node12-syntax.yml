@@ -1,4 +1,4 @@
-name: Temporarily add Node.js 12 syntax validation
+name: Node.js 12 syntax validation
 
 on:
   push:
@@ -17,18 +17,19 @@ jobs:
     name: Node.js 12 syntax
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout current main
-        uses: actions/checkout@v4
-        with:
-          # Check out the currently advertised main ref. This avoids trying
-          # to fetch an old, no-longer-advertised event SHA after newer pushes.
-          ref: main
-          fetch-depth: 1
-
       - name: Set up Node.js 12
         uses: actions/setup-node@v4
         with:
           node-version: '12.22.12'
+
+      - name: Download source without Git checkout
+        env:
+          REPOSITORY: ${{ github.repository }}
+          REVISION: ${{ github.sha }}
+        run: |
+          curl --fail --show-error --location --retry 3 --retry-delay 2 \
+            "https://raw.githubusercontent.com/${REPOSITORY}/${REVISION}/main.js" \
+            --output main.js
 
       - name: Check main.js syntax
         run: node --check main.js
