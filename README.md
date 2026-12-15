@@ -24,7 +24,7 @@ Run from the project directory:
 node main.js
 ```
 
-OpenAI-compatible API settings are in `config.ini`. The endpoint may be either a base URL such as `https://api.openai.com/v1` or the full `/chat/completions` URL. An empty API key is allowed for local endpoints which do not require authentication.
+OpenAI-compatible API settings are in `config.ini`. The endpoint may be either a base URL such as `https://api.openai.com/v1` or the full `/chat/completions` URL. An empty API key is allowed for local endpoints which do not require authentication. An optional HTTP CONNECT proxy can be set with `api_proxy_url=http://127.0.0.1:10809`; Node.js uses only built-in modules for the tunnel.
 
 The browser panel listens only on `127.0.0.1`; it is not exposed to the LAN. It is a normal local browser window, not a guaranteed always-on-top transparent game overlay.
 
