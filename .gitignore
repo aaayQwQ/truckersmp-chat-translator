@@ -1,8 +1,0 @@
-build/
-build-ocr/
-dist/
-dist-ocr/
-*.obj
-*.pdb
-*.ilk
-*.exe
