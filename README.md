@@ -1,41 +1,68 @@
 # TruckersMP Chat Translator
 
-Lightweight Windows prototype for translating the local TruckersMP chat feed into another language.
+A single-file JavaScript translator for the local TruckersMP chat log.
 
-## Current implementation
+## Files
 
-- Watches the local daily chat files under Documents/ETS2MP/logs or Documents/ATSMP/logs.
-- Reads appended bytes only; existing chat history is not replayed at startup.
-- Calls an OpenAI-compatible Chat Completions endpoint over native Windows WinHTTP/SChannel.
-- Keeps translation cache, duplicate fingerprints and queued messages in memory only.
-- Displays translations in a small click-through Win32 overlay.
-- Optional OCR fallback is available as a separate build target. It uses Windows OCR and GDI screen capture and is intended for windowed/borderless mode.
+- `main.js` — all runtime logic.
+- `config.ini` — API, log parsing, caching and local UI settings.
 
-## Important limitations
+No C++, CMake, compiler, npm package, external JavaScript library, cache file or transcript file is required.
 
-- The exact TruckersMP chat-log line format must be confirmed against a real local sample. The default regular expression is a generic Player: message parser and may need adjustment.
-- The optional OCR fallback is not a guaranteed replacement for the log source. It may miss messages that disappear between captures and may not capture exclusive-fullscreen output.
-- The native application is C++17 and does not currently embed QuickJS or another JavaScript engine. The ES5 rule script is a host-neutral starting point, not an active executable plugin.
-- There is no single set of file/network/timer APIs shared by all JavaScript engines. A host adapter is required for each runtime.
-- This project targets supported Windows versions. It cannot run on a Pentium 1 or other obsolete platform that cannot run TruckersMP and modern Windows.
+## Recommended runtime: Node.js 12+
 
-## Build
+Node.js mode uses only built-in modules:
 
-Requirements:
-- Windows 10 or later
-- Visual Studio 2022 with Desktop development with C++
-- CMake 3.20 or later
+- `fs` for incremental chat-log reading.
+- `http` / `https` for OpenAI-compatible Chat Completions requests.
+- `http` for a local browser translation panel.
+- `child_process` only to open the configured local URL in the default browser.
 
-Run build.bat for the lean 32-bit log-only build. Run build-ocr.bat for the optional OCR build.
+Run from the project directory:
 
-## Configuration
+```bat
+node main.js
+```
 
-Copy or keep config.ini beside the executable. Configure api_base_url, api_key and model. The default API base is https://api.openai.com/v1.
+OpenAI-compatible API settings are in `config.ini`. The endpoint may be either a base URL such as `https://api.openai.com/v1` or the full `/chat/completions` URL. An empty API key is allowed for local endpoints which do not require authentication.
 
-The program appends /chat/completions unless api_base_url already ends with that path. The endpoint must implement the OpenAI Chat Completions request and response format.
+The browser panel listens only on `127.0.0.1`; it is not exposed to the LAN. It is a normal local browser window, not a guaranteed always-on-top transparent game overlay.
 
-The config and script files are kept beside/in the application directory. Runtime cache and message state remain in memory; no translation cache or transcript is written to disk.
+## TruckersMP log parsing
+
+The parser matches the actual log format:
+
+```text
+[Global] [23:53:06] Allak12345 (286): HOW TO GET V8 LED IN SCANIA PLS TELL ME
+[Global] [23:54:01] АРБУЗЯ 154 RUS (435): novel3
+```
+
+It extracts channel, time, player name, player ID and message. System notices such as connection and kick messages are ignored. The program selects the newest `chat_YYYY_MM_DD_log.txt` file under Documents/ETS2MP/logs or Documents/ATSMP/logs.
+
+If a log already exists when the program starts, it begins at the end of that file and translates only new messages. If the log is created after the program starts, it reads it from the beginning.
+
+## QuickJS 0.17.x
+
+The JavaScript source avoids modern syntax and third-party modules. QuickJS can run the console-mode adapter when the build exposes the quickjs-libc `std` and `os` objects, including `std.open`, `std.popen`, `os.readdir` and `os.sleep`.
+
+Stock QuickJS does not provide Node's HTTP server, desktop window, or HTTPS client APIs. The QuickJS adapter therefore uses Windows PowerShell for HTTPS and prints translations to the terminal; the local browser panel is available in Node.js mode. Some bundled/minimal QuickJS builds omit `std.popen` or other quickjs-libc facilities; those builds cannot use the QuickJS network adapter without a host-provided API.
+
+## Runtime behavior and resource limits
+
+- Translation cache, duplicate tracking, pending requests and the browser feed are memory-only.
+- Cache entries expire after `cache_ttl_seconds`; cleanup runs every `cache_cleanup_interval_seconds`.
+- Cache size is bounded by `cache_max_items`.
+- The queue is bounded by `max_queue_items`.
+- The log reader uses incremental reads and bounded line buffers.
+- Requests are serialized and rate-limited to avoid flooding the translation API.
+- No chat transcript or runtime log is written to disk.
+
+## Compatibility notes
+
+Node.js 12+ is the recommended supported runtime. The core parsing and message rules use ES5-era syntax, but host APIs are necessarily runtime-specific. There is no practical way for one JavaScript file to create HTTPS connections, read files and create a desktop/browser UI identically in every JavaScript engine without host adapters.
+
+This project does not claim compatibility with Pentium 1 hardware. TruckersMP itself requires a supported modern Windows/game environment; the script avoids SIMD/GPU requirements and keeps its processing lightweight.
 
 ## Privacy
 
-Chat messages are sent to the configured translation provider. Do not use a provider unless you are comfortable sending the selected chat text to that service.
+Messages selected for translation are sent to the API endpoint configured by the user. The program binds its browser panel to loopback only. Do not use a translation provider unless you accept sending the selected player chat text to that provider.
